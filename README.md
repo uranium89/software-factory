@@ -85,7 +85,7 @@ factory --help
 Run directly via `curl` without cloning first (installs into `~/.software-factory` automatically):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/uranium89/software-factory/main/scripts/setup-project.sh | bash -s -- ~/projects/my-new-app --goal "Build a REST API"
+curl -fsSL https://raw.githubusercontent.com/uranium89/software-factory/main/scripts/setup-project.sh | bash -s -- /my-new-app --goal "Build a REST API"
 ```
 
 Or run from your local clone using [`scripts/setup-project.sh`](scripts/setup-project.sh):
