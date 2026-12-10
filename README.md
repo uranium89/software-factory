@@ -96,8 +96,25 @@ Or run from your local clone using [`scripts/setup-project.sh`](scripts/setup-pr
 
 Optional flags:
 - `--runner <scripted|claude-cli|codex-cli|gemini-cli|llm-api>` — configure the default AI runner for `po`, `scrum-master`, `architect`, `dev`, `qa`, and `appsec`
+- `--agent-shims` — also write `CLAUDE.md` and `GEMINI.md` pointers alongside `AGENTS.md`
 - `--git-name "<name>"` / `--git-email "<email>"` — set repo-local Git identity if needed
 - `--factory-home <dir>` / `--factory-repo <url>` / `--factory-branch <ref>` — customize install location or source fork when running via `curl`
+- `--bin-dir <dir>` — directory for the `factory` launcher shim (default: `~/.local/bin`)
+
+### Using With Your Own Coding Agent (MCP + `AGENTS.md` + `SKILL.md`)
+
+When you run `factory init` (or `setup-project.sh`), Software Factory automatically configures the target repository so any coding agent (Antigravity, Claude Code, Codex CLI, Gemini CLI, Cursor) knows how to operate it:
+
+- **`AGENTS.md`** (and optional `CLAUDE.md` / `GEMINI.md` via `--agent-shims`): non-destructively upserts a fenced `<!-- software-factory:start -->` guide without overwriting your existing repo rules.
+- **`.agents/skills/software-factory/SKILL.md`**: teaches your agent the Concierge & Operator workflow.
+- **`.mcp.json`**: registers the `software-factory` stdio MCP server (`factory mcp`) portably, exposing:
+  - `factory_status`
+  - `factory_configure_team` & `factory_configure_policy`
+  - `factory_submit_goal` & `factory_upsert_story`
+  - `factory_run_sprint`
+  - `factory_read_ceremony` (`plan`, `board`, `standup`, `review`, `retro`)
+  - `factory_approve_gate`
+  - `software-factory-workflow` prompt
 
 Or follow the manual steps below:
 
@@ -344,12 +361,13 @@ Available endpoints on `http://127.0.0.1:4317`:
 
 | Command | Description | Options |
 | --- | --- | --- |
-| `factory init` | Initialize `.factory/` on `main` and `factory/state` branch | `--name <project>`, `--repo <path>` |
+| `factory init` | Initialize `.factory/`, `factory/state`, `AGENTS.md`, `SKILL.md`, and `.mcp.json` | `--name <project>`, `--agent-shims`, `--repo <path>` |
 | `factory goal "<text>"` | Save `.factory/goal.md` and refine into backlog stories | `--repo <path>` |
 | `factory sprint run` | Run full Scrum sprint pipeline through release & retro | `--id <sprint-id>` (`sprint-1`), `--version <tag>` (`v0.1.0`), `--forge local\|github` (`local`), `--repo <path>` |
 | `factory status` | Print initialization state, story count, and sprint board | `--sprint <sprint-id>` (`sprint-1`), `--repo <path>` |
 | `factory approve` | Record human approval on `factory/state` | `--sprint <id>`, `--gate <prd\|architecture\|pr_merge\|prod_deploy\|escalation>`, `--actor <name>`, `--repo <path>` |
 | `factory daemon` | Start HTTP + SSE status and approval server | `--port <number>` (`4317`), `--repo <path>` |
+| `factory mcp` | Start stdio MCP server for coding agents | `--forge local\|github`, `--repo <path>` |
 | `factory --help` | Show CLI usage | `-h`, `--help` |
 
 ---

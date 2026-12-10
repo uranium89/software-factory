@@ -1,11 +1,21 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import {
+  mergeMcpJson,
+  renderAgentsSection,
+  renderPointerShim,
+  renderSkillMarkdown,
+  upsertFencedSection,
+} from "../../domain/agent-onboarding.ts";
 import { parsePolicyYaml, parseStoryYaml, parseTeamYaml, serializeYaml } from "../../domain/config-parser.ts";
 import {
+  PolicyConfigSchema,
   RetroProposalSchema,
   SprintBoardSchema,
   SprintPlanSchema,
+  StandupReportSchema,
+  TeamConfigSchema,
   type PolicyConfig,
   type RetroProposal,
   type RunEvent,
@@ -143,14 +153,86 @@ export class GitOpsStateStore implements GitOpsStatePort {
     });
   }
 
+  async ensureAgentOnboarding(options?: { agentShims?: boolean }): Promise<string[]> {
+    return this.enqueue(async () => {
+      const touched: string[] = [];
+
+      const agentsPath = path.join(this.repoPath, "AGENTS.md");
+      const existingAgents = (await fileExists(agentsPath)) ? await fs.readFile(agentsPath, "utf8") : null;
+      const nextAgents = upsertFencedSection(existingAgents, renderAgentsSection());
+      if (nextAgents !== existingAgents) {
+        await fs.writeFile(agentsPath, nextAgents, "utf8");
+        touched.push("AGENTS.md");
+      }
+
+      const skillRel = path.join(".agents", "skills", "software-factory", "SKILL.md");
+      const skillPath = path.join(this.repoPath, skillRel);
+      await fs.mkdir(path.dirname(skillPath), { recursive: true });
+      const nextSkill = renderSkillMarkdown();
+      const existingSkill = (await fileExists(skillPath)) ? await fs.readFile(skillPath, "utf8") : null;
+      if (nextSkill !== existingSkill) {
+        await fs.writeFile(skillPath, nextSkill, "utf8");
+        touched.push(".agents/skills/software-factory/SKILL.md");
+      }
+
+      const mcpPath = path.join(this.repoPath, ".mcp.json");
+      const existingMcp = (await fileExists(mcpPath)) ? await fs.readFile(mcpPath, "utf8") : null;
+      const nextMcp = mergeMcpJson(existingMcp);
+      if (nextMcp !== existingMcp) {
+        await fs.writeFile(mcpPath, nextMcp, "utf8");
+        touched.push(".mcp.json");
+      }
+
+      if (options?.agentShims) {
+        for (const [filename, label] of [
+          ["CLAUDE.md", "Claude Code"],
+          ["GEMINI.md", "Gemini / Antigravity"],
+        ] as const) {
+          const shimPath = path.join(this.repoPath, filename);
+          const existingShim = (await fileExists(shimPath)) ? await fs.readFile(shimPath, "utf8") : null;
+          const nextShim = upsertFencedSection(existingShim, renderPointerShim(label));
+          if (nextShim !== existingShim) {
+            await fs.writeFile(shimPath, nextShim, "utf8");
+            touched.push(filename);
+          }
+        }
+      }
+
+      if (touched.length > 0) {
+        await this.commitMainFiles(
+          touched,
+          "chore(factory): configure agent onboarding (AGENTS.md, skill, .mcp.json)",
+        );
+      }
+
+      return touched;
+    });
+  }
+
   async readTeamConfig(): Promise<TeamConfig> {
     const raw = await fs.readFile(this.factoryPath("team.yaml"), "utf8");
     return parseTeamYaml(raw);
   }
 
+  async saveTeamConfig(team: TeamConfig): Promise<void> {
+    const valid = TeamConfigSchema.parse(team);
+    await this.enqueue(async () => {
+      await fs.writeFile(this.factoryPath("team.yaml"), serializeYaml(valid), "utf8");
+      await this.commitMainFiles([".factory/team.yaml"], "chore(factory): update team.yaml");
+    });
+  }
+
   async readPolicyConfig(): Promise<PolicyConfig> {
     const raw = await fs.readFile(this.factoryPath("policy.yaml"), "utf8");
     return parsePolicyYaml(raw);
+  }
+
+  async savePolicyConfig(policy: PolicyConfig): Promise<void> {
+    const valid = PolicyConfigSchema.parse(policy);
+    await this.enqueue(async () => {
+      await fs.writeFile(this.factoryPath("policy.yaml"), serializeYaml(valid), "utf8");
+      await this.commitMainFiles([".factory/policy.yaml"], "chore(factory): update policy.yaml");
+    });
   }
 
   async readGoal(): Promise<string | null> {
@@ -232,12 +314,37 @@ export class GitOpsStateStore implements GitOpsStatePort {
     );
   }
 
+  async readLatestStandup(sprintId: string): Promise<StandupReport | null> {
+    const refCheck = await gitTry(this.repoPath, ["show-ref", "--verify", `refs/heads/${STATE_BRANCH}`]);
+    if (refCheck.exitCode !== 0) return null;
+    const listRes = await gitTry(this.repoPath, [
+      "ls-tree",
+      "--name-only",
+      `${STATE_BRANCH}:sprints/${sprintId}/standups`,
+    ]);
+    if (listRes.exitCode !== 0) return null;
+    const files = listRes.stdout
+      .split("\n")
+      .map((s) => s.trim())
+      .filter((s) => s.endsWith(".json"))
+      .sort();
+    const latest = files.at(-1);
+    if (!latest) return null;
+    const raw = await this.readFromStateBranch(`sprints/${sprintId}/standups/${latest}`);
+    if (!raw) return null;
+    return StandupReportSchema.parse(JSON.parse(raw));
+  }
+
   async saveSprintReview(sprintId: string, markdown: string): Promise<void> {
     await this.withStateBranchWrite(`docs(review): record sprint review for ${sprintId}`, async (dir) => {
       const target = path.join(dir, "sprints", sprintId, "review.md");
       await fs.mkdir(path.dirname(target), { recursive: true });
       await fs.writeFile(target, redactSecrets(markdown), "utf8");
     });
+  }
+
+  async readSprintReview(sprintId: string): Promise<string | null> {
+    return this.readFromStateBranch(`sprints/${sprintId}/review.md`);
   }
 
   async saveSprintRetro(proposal: RetroProposal, markdown: string): Promise<void> {
@@ -251,6 +358,10 @@ export class GitOpsStateStore implements GitOpsStatePort {
         await fs.writeFile(path.join(base, "retro.md"), redactSecrets(markdown), "utf8");
       },
     );
+  }
+
+  async readSprintRetro(sprintId: string): Promise<string | null> {
+    return this.readFromStateBranch(`sprints/${sprintId}/retro.md`);
   }
 
   async appendRunEvent(event: RunEvent): Promise<void> {

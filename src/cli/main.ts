@@ -3,17 +3,19 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { createDaemonServer, createFactoryRuntime } from "../daemon/server.ts";
 import { SafeIdSchema } from "../domain/schemas.ts";
+import { startMcpStdioServer } from "../mcp/server.ts";
 
 function printHelp(): void {
   process.stdout.write(`Software Factory CLI (GitOps Multi-Agent Scrum Orchestrator)
 
 Usage:
-  factory init [--name <project>] [--repo <path>]
+  factory init [--name <project>] [--agent-shims] [--repo <path>]
   factory goal "<product goal>" [--repo <path>]
   factory sprint run [--id <sprint-id>] [--version <tag>] [--forge local|github] [--repo <path>]
   factory status [--sprint <sprint-id>] [--repo <path>]
   factory approve --sprint <sprint-id> --gate <prd|architecture|pr_merge|prod_deploy|escalation> [--actor <name>] [--repo <path>]
   factory daemon [--port <number>] [--repo <path>]
+  factory mcp [--forge local|github] [--repo <path>]
   factory --help
 `);
 }
@@ -25,6 +27,7 @@ async function main(): Promise<void> {
       help: { type: "boolean", short: "h", default: false },
       repo: { type: "string", default: process.cwd() },
       name: { type: "string" },
+      "agent-shims": { type: "boolean", default: false },
       id: { type: "string", default: "sprint-1" },
       sprint: { type: "string", default: "sprint-1" },
       version: { type: "string", default: "v0.1.0" },
@@ -47,8 +50,10 @@ async function main(): Promise<void> {
 
   if (cmd === "init") {
     const projectName = values.name ?? path.basename(repoPath);
-    await runtime.orchestrator.initFactory(projectName);
-    process.stdout.write(`Initialized .factory/ and factory/state in ${repoPath}\n`);
+    await runtime.orchestrator.initFactory(projectName, { agentShims: values["agent-shims"] });
+    process.stdout.write(
+      `Initialized .factory/, factory/state, AGENTS.md, .agents/skills/software-factory/SKILL.md, and .mcp.json in ${repoPath}\n`,
+    );
     return;
   }
 
@@ -135,6 +140,11 @@ async function main(): Promise<void> {
         resolve();
       });
     });
+    return;
+  }
+
+  if (cmd === "mcp") {
+    startMcpStdioServer(runtime);
     return;
   }
 

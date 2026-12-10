@@ -4,6 +4,7 @@ set -euo pipefail
 DEFAULT_FACTORY_REPO="https://github.com/uranium89/software-factory.git"
 DEFAULT_FACTORY_BRANCH="main"
 DEFAULT_FACTORY_HOME="${FACTORY_HOME:-$HOME/.software-factory}"
+DEFAULT_BIN_DIR="${FACTORY_BIN_DIR:-$HOME/.local/bin}"
 
 usage() {
   cat <<EOF
@@ -20,17 +21,19 @@ Options:
   --goal "<text>"           Optional initial product goal to submit right after init
   --runner <kind>           Set default runner for po/scrum-master/architect/dev/qa/appsec
                             (scripted | claude-cli | codex-cli | gemini-cli | llm-api)
+  --agent-shims             Also write CLAUDE.md and GEMINI.md pointers alongside AGENTS.md
   --git-name "<name>"       Git user.name if not configured in target repo
   --git-email "<email>"     Git user.email if not configured in target repo
   --factory-home <dir>      Install location when run via curl (default: ~/.software-factory)
   --factory-repo <url>      Source repo URL when run via curl (default: $DEFAULT_FACTORY_REPO)
   --factory-branch <ref>    Branch/tag to clone when run via curl (default: $DEFAULT_FACTORY_BRANCH)
+  --bin-dir <dir>           Directory for the 'factory' launcher shim (default: ~/.local/bin)
   -h, --help                Show this help message
 
 Examples:
   curl -fsSL https://raw.githubusercontent.com/uranium89/software-factory/main/scripts/setup-project.sh | bash -s -- ./my-new-app
   curl -fsSL https://raw.githubusercontent.com/uranium89/software-factory/main/scripts/setup-project.sh | bash -s -- ./my-new-app --goal "Build a REST API"
-  ./scripts/setup-project.sh ~/projects/my-new-app --runner claude-cli
+  ./scripts/setup-project.sh ~/projects/my-new-app --runner claude-cli --agent-shims
 EOF
 }
 
@@ -43,11 +46,13 @@ TARGET_DIR=""
 PROJECT_NAME=""
 GOAL=""
 RUNNER="scripted"
+AGENT_SHIMS="false"
 GIT_NAME=""
 GIT_EMAIL=""
 FACTORY_HOME_OPT="$DEFAULT_FACTORY_HOME"
 FACTORY_REPO_OPT="${FACTORY_REPO:-$DEFAULT_FACTORY_REPO}"
 FACTORY_BRANCH_OPT="${FACTORY_BRANCH:-$DEFAULT_FACTORY_BRANCH}"
+BIN_DIR_OPT="$DEFAULT_BIN_DIR"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -69,6 +74,10 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "Error: --runner requires a value" >&2; exit 1; }
       RUNNER="$2"
       shift 2
+      ;;
+    --agent-shims)
+      AGENT_SHIMS="true"
+      shift
       ;;
     --git-name)
       [[ $# -ge 2 ]] || { echo "Error: --git-name requires a value" >&2; exit 1; }
@@ -93,6 +102,11 @@ while [[ $# -gt 0 ]]; do
     --factory-branch)
       [[ $# -ge 2 ]] || { echo "Error: --factory-branch requires a value" >&2; exit 1; }
       FACTORY_BRANCH_OPT="$2"
+      shift 2
+      ;;
+    --bin-dir)
+      [[ $# -ge 2 ]] || { echo "Error: --bin-dir requires a value" >&2; exit 1; }
+      BIN_DIR_OPT="$2"
       shift 2
       ;;
     -*)
@@ -172,6 +186,16 @@ if [[ ! -d "$FACTORY_ROOT/node_modules" ]]; then
   npm --prefix "$FACTORY_ROOT" install --no-audit --no-fund
 fi
 
+# Install a `factory` launcher shim into BIN_DIR_OPT (best-effort)
+SHIM_PATH="$BIN_DIR_OPT/factory"
+if mkdir -p "$BIN_DIR_OPT" 2>/dev/null && [[ -w "$BIN_DIR_OPT" ]]; then
+  cat > "$SHIM_PATH" <<SHIM
+#!/usr/bin/env bash
+exec node "$CLI_ENTRY" "\$@"
+SHIM
+  chmod +x "$SHIM_PATH"
+fi
+
 mkdir -p "$TARGET_DIR"
 TARGET_DIR="$(cd "$TARGET_DIR" && pwd)"
 
@@ -206,7 +230,11 @@ if ! git -C "$TARGET_DIR" rev-parse --verify HEAD >/dev/null 2>&1; then
   git -C "$TARGET_DIR" commit -m "chore: initial project commit"
 fi
 
-node "$CLI_ENTRY" init --name "$PROJECT_NAME" --repo "$TARGET_DIR"
+INIT_ARGS=(init --name "$PROJECT_NAME" --repo "$TARGET_DIR")
+if [[ "$AGENT_SHIMS" == "true" ]]; then
+  INIT_ARGS+=(--agent-shims)
+fi
+node "$CLI_ENTRY" "${INIT_ARGS[@]}"
 
 if [[ "$RUNNER" != "scripted" ]]; then
   node --input-type=module -e '
@@ -232,23 +260,29 @@ if [[ -n "$GOAL" ]]; then
   node "$CLI_ENTRY" goal "$GOAL" --repo "$TARGET_DIR"
 fi
 
+PATH_NOTE=""
+if [[ ":$PATH:" != *":$BIN_DIR_OPT:"* ]] && [[ -x "$SHIM_PATH" ]]; then
+  PATH_NOTE=$'\nNote: Add '"$BIN_DIR_OPT"$' to your PATH to run `factory` directly:\n  export PATH="'"$BIN_DIR_OPT"':$PATH"'
+fi
+
 cat <<EOF
 
 Setup complete for '$PROJECT_NAME' at:
   $TARGET_DIR
 
+Generated agent onboarding files:
+  - AGENTS.md
+  - .agents/skills/software-factory/SKILL.md
+  - .mcp.json (software-factory MCP server)
+$PATH_NOTE
+
 Next steps:
-  1. Review/customize team & policies:
-     $TARGET_DIR/.factory/team.yaml
-     $TARGET_DIR/.factory/policy.yaml
+  1. Open your AI agent (Claude Code, Codex, Gemini CLI, Antigravity, Cursor) inside:
+     $TARGET_DIR
+     Your agent will automatically discover AGENTS.md, SKILL.md, and .mcp.json.
 
-  2. Submit a goal (if you haven't yet):
-     node "$CLI_ENTRY" goal "Describe what you want to build" --repo "$TARGET_DIR"
-
-  3. Run Sprint 1:
+  2. Or run commands directly:
      node "$CLI_ENTRY" sprint run --id sprint-1 --version v0.1.0 --repo "$TARGET_DIR"
-
-  4. Inspect status or start the live daemon:
      node "$CLI_ENTRY" status --sprint sprint-1 --repo "$TARGET_DIR"
      node "$CLI_ENTRY" daemon --port 4317 --repo "$TARGET_DIR"
 EOF

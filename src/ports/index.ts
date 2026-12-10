@@ -107,8 +107,11 @@ export interface GitOpsStatePort {
     policy: PolicyConfig;
     rulesMarkdown: string;
   }): Promise<void>;
+  ensureAgentOnboarding(options?: { agentShims?: boolean }): Promise<string[]>;
   readTeamConfig(): Promise<TeamConfig>;
+  saveTeamConfig(team: TeamConfig): Promise<void>;
   readPolicyConfig(): Promise<PolicyConfig>;
+  savePolicyConfig(policy: PolicyConfig): Promise<void>;
   readGoal(): Promise<string | null>;
   writeGoal(goalMarkdown: string): Promise<void>;
   listStories(): Promise<Story[]>;
@@ -118,8 +121,11 @@ export interface GitOpsStatePort {
   readSprintBoard(sprintId: string): Promise<SprintBoard | null>;
   saveSprintBoard(board: SprintBoard): Promise<void>;
   appendStandup(report: StandupReport): Promise<void>;
+  readLatestStandup(sprintId: string): Promise<StandupReport | null>;
   saveSprintReview(sprintId: string, markdown: string): Promise<void>;
+  readSprintReview(sprintId: string): Promise<string | null>;
   saveSprintRetro(proposal: RetroProposal, markdown: string): Promise<void>;
+  readSprintRetro(sprintId: string): Promise<string | null>;
   appendRunEvent(event: RunEvent): Promise<void>;
   getHeadCommit(branch?: string): Promise<string>;
 }

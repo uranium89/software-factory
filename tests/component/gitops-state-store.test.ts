@@ -46,6 +46,11 @@ describe("Component: GitOpsStateStore (.factory/ on main + factory/state orphan 
       });
 
       await store.ensureInitialized({ team, policy, rulesMarkdown: "# Rules\n" });
+      await store.ensureAgentOnboarding({ agentShims: true });
+      await store.saveTeamConfig({ ...team, projectName: "demo-updated" });
+      await store.savePolicyConfig({ ...policy, autonomyMode: "autonomous" });
+      assert.equal((await store.readTeamConfig()).projectName, "demo-updated");
+      assert.equal((await store.readPolicyConfig()).autonomyMode, "autonomous");
       await store.writeGoal("# Goal\nBuild a counter CLI\n");
       const story = StorySchema.parse({
         id: "story-1",

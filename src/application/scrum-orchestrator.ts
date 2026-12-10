@@ -79,7 +79,7 @@ export class ScrumOrchestrator {
     await this.deps.stateStore.appendRunEvent(event);
   }
 
-  async initFactory(projectName: string): Promise<void> {
+  async initFactory(projectName: string, options?: { agentShims?: boolean }): Promise<void> {
     const team = createDefaultTeamConfig(projectName);
     const policy = createDefaultPolicyConfig();
     await this.deps.stateStore.ensureInitialized({
@@ -87,6 +87,9 @@ export class ScrumOrchestrator {
       policy,
       rulesMarkdown: DEFAULT_ENGINEERING_RULES,
     });
+    await this.deps.stateStore.ensureAgentOnboarding(
+      options?.agentShims !== undefined ? { agentShims: options.agentShims } : undefined,
+    );
     await this.emit("factory.initialized", `Initialized GitOps factory for ${projectName}`);
   }
 

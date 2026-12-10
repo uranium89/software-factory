@@ -13,9 +13,10 @@ const SETUP_SCRIPT = path.resolve(import.meta.dirname, "../../scripts/setup-proj
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 describe("Smoke: setup-project.sh on an empty directory", () => {
-  it("bootstraps an empty directory with initial goal using scripted runner", async () => {
+  it("bootstraps an empty directory with onboarding files, bin shim, and initial goal", async () => {
     const tmpParent = await fs.mkdtemp(path.join(os.tmpdir(), "sf-setup-sh-"));
     const targetDir = path.join(tmpParent, "fresh-app");
+    const binDir = path.join(tmpParent, "bin");
 
     try {
       const res = await runExecFile(
@@ -24,6 +25,9 @@ describe("Smoke: setup-project.sh on an empty directory", () => {
           targetDir,
           "--name",
           "fresh-app",
+          "--bin-dir",
+          binDir,
+          "--agent-shims",
           "--git-name",
           "Test User",
           "--git-email",
@@ -41,6 +45,28 @@ describe("Smoke: setup-project.sh on an empty directory", () => {
 
       const stateRef = await git(targetDir, ["show-ref", "--verify", "refs/heads/factory/state"]);
       assert.ok(stateRef.includes("refs/heads/factory/state"));
+
+      // Verify universal onboarding files + agent shims
+      const agentsMd = await fs.readFile(path.join(targetDir, "AGENTS.md"), "utf8");
+      assert.ok(agentsMd.includes("<!-- software-factory:start -->"));
+      const claudeMd = await fs.readFile(path.join(targetDir, "CLAUDE.md"), "utf8");
+      assert.ok(claudeMd.includes("AGENTS.md"));
+      const geminiMd = await fs.readFile(path.join(targetDir, "GEMINI.md"), "utf8");
+      assert.ok(geminiMd.includes("AGENTS.md"));
+      const skillMd = await fs.readFile(
+        path.join(targetDir, ".agents", "skills", "software-factory", "SKILL.md"),
+        "utf8",
+      );
+      assert.ok(skillMd.includes("factory_run_sprint"));
+      const mcpJson = JSON.parse(await fs.readFile(path.join(targetDir, ".mcp.json"), "utf8")) as {
+        mcpServers: Record<string, unknown>;
+      };
+      assert.ok(mcpJson.mcpServers["software-factory"]);
+
+      // Verify launcher shim works directly
+      const shimHelp = await runExecFile(path.join(binDir, "factory"), ["--help"], targetDir);
+      assert.equal(shimHelp.exitCode, 0);
+      assert.ok(shimHelp.stdout.includes("Software Factory CLI"));
 
       const teamRaw = await fs.readFile(path.join(targetDir, ".factory", "team.yaml"), "utf8");
       const team = parseTeamYaml(teamRaw);
@@ -63,11 +89,12 @@ describe("Smoke: setup-project.sh on an empty directory", () => {
   it("configures custom --runner in .factory/team.yaml and commits it to main", async () => {
     const tmpParent = await fs.mkdtemp(path.join(os.tmpdir(), "sf-setup-runner-"));
     const targetDir = path.join(tmpParent, "ai-app");
+    const binDir = path.join(tmpParent, "bin");
 
     try {
       const res = await runExecFile(
         SETUP_SCRIPT,
-        [targetDir, "--runner", "claude-cli"],
+        [targetDir, "--bin-dir", binDir, "--runner", "claude-cli"],
         REPO_ROOT,
       );
       assert.equal(res.exitCode, 0, `setup-project.sh failed: ${res.stderr}`);
@@ -88,9 +115,9 @@ describe("Smoke: setup-project.sh on an empty directory", () => {
     const remoteSource = path.join(tmpParent, "remote-factory");
     const factoryHome = path.join(tmpParent, "factory-home");
     const targetDir = path.join(tmpParent, "curl-app");
+    const binDir = path.join(tmpParent, "bin");
 
     try {
-      // Create a local committed Git source repo representing the GitHub remote
       await git(tmpParent, ["init", "-b", "main", remoteSource]);
       await git(remoteSource, ["config", "user.name", "Remote"]);
       await git(remoteSource, ["config", "user.email", "remote@example.com"]);
@@ -112,6 +139,8 @@ describe("Smoke: setup-project.sh on an empty directory", () => {
           "-s",
           "--",
           targetDir,
+          "--bin-dir",
+          binDir,
           "--factory-home",
           factoryHome,
           "--factory-repo",
