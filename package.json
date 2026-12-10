@@ -1,0 +1,32 @@
+{
+  "name": "software-factory",
+  "version": "0.1.0",
+  "description": "GitOps-native multi-agent Scrum orchestrator that ships software automatically with software engineering best practices.",
+  "type": "module",
+  "bin": {
+    "factory": "./src/cli/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "node scripts/lint.ts",
+    "test": "node --test tests/unit/**/*.test.ts tests/component/**/*.test.ts tests/architecture/**/*.test.ts tests/contract/**/*.test.ts tests/regression/**/*.test.ts",
+    "test:unit": "node --test tests/unit/**/*.test.ts",
+    "test:property": "node --test tests/property/**/*.test.ts",
+    "test:fuzz": "node --test tests/fuzz/**/*.test.ts",
+    "test:acceptance": "node --test tests/acceptance/**/*.test.ts",
+    "test:smoke": "node --test tests/smoke/**/*.test.ts",
+    "test:all": "node --test tests/**/*.test.ts",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=80 tests/unit/**/*.test.ts tests/component/**/*.test.ts tests/architecture/**/*.test.ts tests/contract/**/*.test.ts tests/acceptance/**/*.test.ts tests/regression/**/*.test.ts"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "yaml": "^2.7.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2"
+  }
+}

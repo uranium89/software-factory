@@ -1,0 +1,254 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DEFAULT_FACTORY_REPO="https://github.com/uranium89/software-factory.git"
+DEFAULT_FACTORY_BRANCH="main"
+DEFAULT_FACTORY_HOME="${FACTORY_HOME:-$HOME/.software-factory}"
+
+usage() {
+  cat <<EOF
+Usage:
+  setup-project.sh <target-dir> [options]
+
+  # Or run directly via curl:
+  curl -fsSL https://raw.githubusercontent.com/uranium89/software-factory/main/scripts/setup-project.sh | bash -s -- <target-dir> [options]
+
+Initialize an empty (or new) project directory with Git and Software Factory.
+
+Options:
+  --name <project-name>     Project name in .factory/team.yaml (default: directory basename)
+  --goal "<text>"           Optional initial product goal to submit right after init
+  --runner <kind>           Set default runner for po/scrum-master/architect/dev/qa/appsec
+                            (scripted | claude-cli | codex-cli | gemini-cli | llm-api)
+  --git-name "<name>"       Git user.name if not configured in target repo
+  --git-email "<email>"     Git user.email if not configured in target repo
+  --factory-home <dir>      Install location when run via curl (default: ~/.software-factory)
+  --factory-repo <url>      Source repo URL when run via curl (default: $DEFAULT_FACTORY_REPO)
+  --factory-branch <ref>    Branch/tag to clone when run via curl (default: $DEFAULT_FACTORY_BRANCH)
+  -h, --help                Show this help message
+
+Examples:
+  curl -fsSL https://raw.githubusercontent.com/uranium89/software-factory/main/scripts/setup-project.sh | bash -s -- ./my-new-app
+  curl -fsSL https://raw.githubusercontent.com/uranium89/software-factory/main/scripts/setup-project.sh | bash -s -- ./my-new-app --goal "Build a REST API"
+  ./scripts/setup-project.sh ~/projects/my-new-app --runner claude-cli
+EOF
+}
+
+if [[ $# -eq 0 ]]; then
+  usage
+  exit 1
+fi
+
+TARGET_DIR=""
+PROJECT_NAME=""
+GOAL=""
+RUNNER="scripted"
+GIT_NAME=""
+GIT_EMAIL=""
+FACTORY_HOME_OPT="$DEFAULT_FACTORY_HOME"
+FACTORY_REPO_OPT="${FACTORY_REPO:-$DEFAULT_FACTORY_REPO}"
+FACTORY_BRANCH_OPT="${FACTORY_BRANCH:-$DEFAULT_FACTORY_BRANCH}"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --name)
+      [[ $# -ge 2 ]] || { echo "Error: --name requires a value" >&2; exit 1; }
+      PROJECT_NAME="$2"
+      shift 2
+      ;;
+    --goal)
+      [[ $# -ge 2 ]] || { echo "Error: --goal requires a value" >&2; exit 1; }
+      GOAL="$2"
+      shift 2
+      ;;
+    --runner)
+      [[ $# -ge 2 ]] || { echo "Error: --runner requires a value" >&2; exit 1; }
+      RUNNER="$2"
+      shift 2
+      ;;
+    --git-name)
+      [[ $# -ge 2 ]] || { echo "Error: --git-name requires a value" >&2; exit 1; }
+      GIT_NAME="$2"
+      shift 2
+      ;;
+    --git-email)
+      [[ $# -ge 2 ]] || { echo "Error: --git-email requires a value" >&2; exit 1; }
+      GIT_EMAIL="$2"
+      shift 2
+      ;;
+    --factory-home)
+      [[ $# -ge 2 ]] || { echo "Error: --factory-home requires a value" >&2; exit 1; }
+      FACTORY_HOME_OPT="$2"
+      shift 2
+      ;;
+    --factory-repo)
+      [[ $# -ge 2 ]] || { echo "Error: --factory-repo requires a value" >&2; exit 1; }
+      FACTORY_REPO_OPT="$2"
+      shift 2
+      ;;
+    --factory-branch)
+      [[ $# -ge 2 ]] || { echo "Error: --factory-branch requires a value" >&2; exit 1; }
+      FACTORY_BRANCH_OPT="$2"
+      shift 2
+      ;;
+    -*)
+      echo "Error: Unknown option: $1" >&2
+      usage
+      exit 1
+      ;;
+    *)
+      if [[ -z "$TARGET_DIR" ]]; then
+        TARGET_DIR="$1"
+        shift
+      else
+        echo "Error: Unexpected argument: $1" >&2
+        usage
+        exit 1
+      fi
+      ;;
+  esac
+done
+
+if [[ -z "$TARGET_DIR" ]]; then
+  echo "Error: <target-dir> is required" >&2
+  usage
+  exit 1
+fi
+
+case "$RUNNER" in
+  scripted|claude-cli|codex-cli|gemini-cli|llm-api) ;;
+  *)
+    echo "Error: Invalid --runner '$RUNNER' (expected scripted|claude-cli|codex-cli|gemini-cli|llm-api)" >&2
+    exit 1
+    ;;
+esac
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "Error: node is required (>= 24.0.0)" >&2
+  exit 1
+fi
+
+if ! command -v git >/dev/null 2>&1; then
+  echo "Error: git is required" >&2
+  exit 1
+fi
+
+NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+if [[ "$NODE_MAJOR" -lt 24 ]]; then
+  echo "Error: Node.js >= 24.0.0 is required (found $(node -v))" >&2
+  exit 1
+fi
+
+# Detect whether running from a local clone or piped via `curl ... | bash`
+FACTORY_ROOT=""
+SOURCE_PATH="${BASH_SOURCE[0]:-}"
+if [[ -n "$SOURCE_PATH" && -f "$SOURCE_PATH" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "$SOURCE_PATH")" && pwd)"
+  CANDIDATE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+  if [[ -f "$CANDIDATE_ROOT/src/cli/main.ts" ]]; then
+    FACTORY_ROOT="$CANDIDATE_ROOT"
+  fi
+fi
+
+if [[ -z "$FACTORY_ROOT" ]]; then
+  FACTORY_ROOT="$FACTORY_HOME_OPT"
+  if [[ ! -f "$FACTORY_ROOT/src/cli/main.ts" ]]; then
+    echo "Downloading software-factory into $FACTORY_ROOT..."
+    mkdir -p "$(dirname "$FACTORY_ROOT")"
+    git clone --depth 1 --branch "$FACTORY_BRANCH_OPT" "$FACTORY_REPO_OPT" "$FACTORY_ROOT"
+  elif [[ -d "$FACTORY_ROOT/.git" ]]; then
+    git -C "$FACTORY_ROOT" pull --ff-only >/dev/null 2>&1 || true
+  fi
+fi
+
+CLI_ENTRY="$FACTORY_ROOT/src/cli/main.ts"
+
+if [[ ! -d "$FACTORY_ROOT/node_modules" ]]; then
+  echo "Installing software-factory dependencies in $FACTORY_ROOT..."
+  npm --prefix "$FACTORY_ROOT" install --no-audit --no-fund
+fi
+
+mkdir -p "$TARGET_DIR"
+TARGET_DIR="$(cd "$TARGET_DIR" && pwd)"
+
+if [[ -z "$PROJECT_NAME" ]]; then
+  PROJECT_NAME="$(basename "$TARGET_DIR")"
+fi
+
+if [[ ! -d "$TARGET_DIR/.git" ]]; then
+  git -C "$TARGET_DIR" init -b main
+fi
+
+if [[ -n "$GIT_NAME" ]]; then
+  git -C "$TARGET_DIR" config user.name "$GIT_NAME"
+elif ! git -C "$TARGET_DIR" config user.name >/dev/null 2>&1; then
+  git -C "$TARGET_DIR" config user.name "Software Factory"
+fi
+
+if [[ -n "$GIT_EMAIL" ]]; then
+  git -C "$TARGET_DIR" config user.email "$GIT_EMAIL"
+elif ! git -C "$TARGET_DIR" config user.email >/dev/null 2>&1; then
+  git -C "$TARGET_DIR" config user.email "factory@example.local"
+fi
+
+if ! git -C "$TARGET_DIR" rev-parse --verify HEAD >/dev/null 2>&1; then
+  if [[ ! -f "$TARGET_DIR/README.md" ]]; then
+    printf "# %s\n" "$PROJECT_NAME" > "$TARGET_DIR/README.md"
+  fi
+  if [[ ! -f "$TARGET_DIR/.gitignore" ]]; then
+    printf "node_modules/\n.DS_Store\n*.log\n" > "$TARGET_DIR/.gitignore"
+  fi
+  git -C "$TARGET_DIR" add README.md .gitignore
+  git -C "$TARGET_DIR" commit -m "chore: initial project commit"
+fi
+
+node "$CLI_ENTRY" init --name "$PROJECT_NAME" --repo "$TARGET_DIR"
+
+if [[ "$RUNNER" != "scripted" ]]; then
+  node --input-type=module -e '
+    import fs from "node:fs";
+    import path from "node:path";
+    import { createRequire } from "node:module";
+    const require = createRequire(process.argv[1] + "/package.json");
+    const YAML = require("yaml");
+    const teamPath = path.join(process.argv[2], ".factory", "team.yaml");
+    const team = YAML.parse(fs.readFileSync(teamPath, "utf8"));
+    for (const role of ["po", "scrum-master", "architect", "dev", "qa", "appsec"]) {
+      if (team.roles[role]) {
+        team.roles[role].runner = process.argv[3];
+      }
+    }
+    fs.writeFileSync(teamPath, YAML.stringify(team), "utf8");
+  ' "$FACTORY_ROOT" "$TARGET_DIR" "$RUNNER"
+  git -C "$TARGET_DIR" add .factory/team.yaml
+  git -C "$TARGET_DIR" commit -m "chore(factory): set default agent runner to $RUNNER"
+fi
+
+if [[ -n "$GOAL" ]]; then
+  node "$CLI_ENTRY" goal "$GOAL" --repo "$TARGET_DIR"
+fi
+
+cat <<EOF
+
+Setup complete for '$PROJECT_NAME' at:
+  $TARGET_DIR
+
+Next steps:
+  1. Review/customize team & policies:
+     $TARGET_DIR/.factory/team.yaml
+     $TARGET_DIR/.factory/policy.yaml
+
+  2. Submit a goal (if you haven't yet):
+     node "$CLI_ENTRY" goal "Describe what you want to build" --repo "$TARGET_DIR"
+
+  3. Run Sprint 1:
+     node "$CLI_ENTRY" sprint run --id sprint-1 --version v0.1.0 --repo "$TARGET_DIR"
+
+  4. Inspect status or start the live daemon:
+     node "$CLI_ENTRY" status --sprint sprint-1 --repo "$TARGET_DIR"
+     node "$CLI_ENTRY" daemon --port 4317 --repo "$TARGET_DIR"
+EOF
