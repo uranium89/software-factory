@@ -63,6 +63,16 @@ describe("Smoke: setup-project.sh on an empty directory", () => {
       };
       assert.ok(mcpJson.mcpServers["software-factory"]);
 
+      const openCodeSkill = await fs.readFile(
+        path.join(targetDir, ".opencode", "skills", "software-factory", "SKILL.md"),
+        "utf8",
+      );
+      assert.ok(openCodeSkill.includes("factory_run_sprint"));
+      const openCodeJson = JSON.parse(
+        await fs.readFile(path.join(targetDir, "opencode.json"), "utf8"),
+      ) as { mcp: Record<string, { type: string }> };
+      assert.equal(openCodeJson.mcp["software-factory"]?.type, "local");
+
       // Verify launcher shim works directly
       const shimHelp = await runExecFile(path.join(binDir, "factory"), ["--help"], targetDir);
       assert.equal(shimHelp.exitCode, 0);
@@ -86,7 +96,7 @@ describe("Smoke: setup-project.sh on an empty directory", () => {
     }
   });
 
-  it("configures custom --runner in .factory/team.yaml and commits it to main", async () => {
+  it("configures custom --runner opencode-go with default opencode-go/glm-5 model in .factory/team.yaml", async () => {
     const tmpParent = await fs.mkdtemp(path.join(os.tmpdir(), "sf-setup-runner-"));
     const targetDir = path.join(tmpParent, "ai-app");
     const binDir = path.join(tmpParent, "bin");
@@ -94,7 +104,7 @@ describe("Smoke: setup-project.sh on an empty directory", () => {
     try {
       const res = await runExecFile(
         SETUP_SCRIPT,
-        [targetDir, "--bin-dir", binDir, "--runner", "claude-cli"],
+        [targetDir, "--bin-dir", binDir, "--runner", "opencode-go"],
         REPO_ROOT,
       );
       assert.equal(res.exitCode, 0, `setup-project.sh failed: ${res.stderr}`);
@@ -102,8 +112,9 @@ describe("Smoke: setup-project.sh on an empty directory", () => {
       const teamRaw = await fs.readFile(path.join(targetDir, ".factory", "team.yaml"), "utf8");
       const team = parseTeamYaml(teamRaw);
       assert.equal(team.projectName, "ai-app");
-      assert.equal(team.roles.po.runner, "claude-cli");
-      assert.equal(team.roles.dev.runner, "claude-cli");
+      assert.equal(team.roles.po.runner, "opencode-go");
+      assert.equal(team.roles.dev.runner, "opencode-go");
+      assert.equal(team.roles.dev.model, "opencode-go/glm-5");
       assert.equal(team.roles.sre.runner, "scripted");
     } finally {
       await fs.rm(tmpParent, { recursive: true, force: true });

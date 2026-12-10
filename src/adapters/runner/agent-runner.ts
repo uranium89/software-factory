@@ -9,8 +9,32 @@ export interface PluggableAgentRunnerOptions {
   llmApiKey?: string;
 }
 
+export function normalizeOpenCodeGoModel(model: string): string {
+  return model.includes("/") ? model : `opencode-go/${model}`;
+}
+
+export function buildCliCommand(request: AgentTurnRequest): { bin: string; args: string[] } {
+  switch (request.runner) {
+    case "claude-cli":
+      return { bin: "claude", args: ["-p", request.prompt, "--model", request.model] };
+    case "codex-cli":
+      return { bin: "codex", args: ["exec", "--model", request.model, request.prompt] };
+    case "gemini-cli":
+      return { bin: "gemini", args: ["-p", request.prompt, "-m", request.model] };
+    case "opencode-cli":
+      return { bin: "opencode", args: ["run", "--model", request.model, "--quiet", request.prompt] };
+    case "opencode-go":
+      return {
+        bin: "opencode",
+        args: ["run", "--model", normalizeOpenCodeGoModel(request.model), "--quiet", request.prompt],
+      };
+    default:
+      throw new Error(`Runner ${request.runner} does not use an external CLI binary`);
+  }
+}
+
 /**
- * Pluggable AgentRunner supporting headless coding CLIs (Claude Code, Codex, Gemini),
+ * Pluggable AgentRunner supporting headless coding CLIs (Claude Code, Codex, Gemini, OpenCode, OpenCode Go),
  * direct LLM API calls, and deterministic scripted handlers.
  */
 export class PluggableAgentRunner implements AgentRunnerPort {
@@ -24,6 +48,7 @@ export class PluggableAgentRunner implements AgentRunnerPort {
     this.llmApiKey =
       options?.llmApiKey ??
       process.env["FACTORY_LLM_API_KEY"] ??
+      process.env["OPENCODE_API_KEY"] ??
       process.env["OPENAI_API_KEY"];
   }
 
@@ -32,11 +57,13 @@ export class PluggableAgentRunner implements AgentRunnerPort {
       case "scripted":
         return this.scriptedHandler(request);
       case "claude-cli":
-        return this.runCli("claude", ["-p", request.prompt, "--model", request.model], request);
       case "codex-cli":
-        return this.runCli("codex", ["exec", "--model", request.model, request.prompt], request);
       case "gemini-cli":
-        return this.runCli("gemini", ["-p", request.prompt, "-m", request.model], request);
+      case "opencode-cli":
+      case "opencode-go": {
+        const { bin, args } = buildCliCommand(request);
+        return this.runCli(bin, args, request);
+      }
       case "llm-api":
         return this.runLlmApi(request);
     }
@@ -70,7 +97,9 @@ export class PluggableAgentRunner implements AgentRunnerPort {
 
   private async runLlmApi(request: AgentTurnRequest): Promise<AgentTurnResult> {
     if (!this.llmEndpoint || !this.llmApiKey) {
-      throw new Error("llm-api runner requires FACTORY_LLM_API_URL and FACTORY_LLM_API_KEY");
+      throw new Error(
+        "llm-api runner requires FACTORY_LLM_API_URL and FACTORY_LLM_API_KEY (or OPENCODE_API_KEY / OPENAI_API_KEY)",
+      );
     }
     const resp = await fetch(this.llmEndpoint, {
       method: "POST",

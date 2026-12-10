@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   mergeMcpJson,
+  mergeOpenCodeJson,
   renderAgentsSection,
   renderPointerShim,
   renderSkillMarkdown,
@@ -165,14 +166,18 @@ export class GitOpsStateStore implements GitOpsStatePort {
         touched.push("AGENTS.md");
       }
 
-      const skillRel = path.join(".agents", "skills", "software-factory", "SKILL.md");
-      const skillPath = path.join(this.repoPath, skillRel);
-      await fs.mkdir(path.dirname(skillPath), { recursive: true });
       const nextSkill = renderSkillMarkdown();
-      const existingSkill = (await fileExists(skillPath)) ? await fs.readFile(skillPath, "utf8") : null;
-      if (nextSkill !== existingSkill) {
-        await fs.writeFile(skillPath, nextSkill, "utf8");
-        touched.push(".agents/skills/software-factory/SKILL.md");
+      for (const skillRel of [
+        path.join(".agents", "skills", "software-factory", "SKILL.md"),
+        path.join(".opencode", "skills", "software-factory", "SKILL.md"),
+      ]) {
+        const skillPath = path.join(this.repoPath, skillRel);
+        await fs.mkdir(path.dirname(skillPath), { recursive: true });
+        const existingSkill = (await fileExists(skillPath)) ? await fs.readFile(skillPath, "utf8") : null;
+        if (nextSkill !== existingSkill) {
+          await fs.writeFile(skillPath, nextSkill, "utf8");
+          touched.push(skillRel.replaceAll(path.sep, "/"));
+        }
       }
 
       const mcpPath = path.join(this.repoPath, ".mcp.json");
@@ -181,6 +186,16 @@ export class GitOpsStateStore implements GitOpsStatePort {
       if (nextMcp !== existingMcp) {
         await fs.writeFile(mcpPath, nextMcp, "utf8");
         touched.push(".mcp.json");
+      }
+
+      const openCodePath = path.join(this.repoPath, "opencode.json");
+      const existingOpenCode = (await fileExists(openCodePath))
+        ? await fs.readFile(openCodePath, "utf8")
+        : null;
+      const nextOpenCode = mergeOpenCodeJson(existingOpenCode);
+      if (nextOpenCode !== existingOpenCode) {
+        await fs.writeFile(openCodePath, nextOpenCode, "utf8");
+        touched.push("opencode.json");
       }
 
       if (options?.agentShims) {

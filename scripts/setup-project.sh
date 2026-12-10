@@ -20,7 +20,8 @@ Options:
   --name <project-name>     Project name in .factory/team.yaml (default: directory basename)
   --goal "<text>"           Optional initial product goal to submit right after init
   --runner <kind>           Set default runner for po/scrum-master/architect/dev/qa/appsec
-                            (scripted | claude-cli | codex-cli | gemini-cli | llm-api)
+                            (scripted | claude-cli | codex-cli | gemini-cli | opencode-cli | opencode-go | llm-api)
+  --model <model-id>        Optional model override for configured roles (e.g. opencode-go/glm-5)
   --agent-shims             Also write CLAUDE.md and GEMINI.md pointers alongside AGENTS.md
   --git-name "<name>"       Git user.name if not configured in target repo
   --git-email "<email>"     Git user.email if not configured in target repo
@@ -46,6 +47,7 @@ TARGET_DIR=""
 PROJECT_NAME=""
 GOAL=""
 RUNNER="scripted"
+MODEL=""
 AGENT_SHIMS="false"
 GIT_NAME=""
 GIT_EMAIL=""
@@ -73,6 +75,11 @@ while [[ $# -gt 0 ]]; do
     --runner)
       [[ $# -ge 2 ]] || { echo "Error: --runner requires a value" >&2; exit 1; }
       RUNNER="$2"
+      shift 2
+      ;;
+    --model)
+      [[ $# -ge 2 ]] || { echo "Error: --model requires a value" >&2; exit 1; }
+      MODEL="$2"
       shift 2
       ;;
     --agent-shims)
@@ -134,9 +141,9 @@ if [[ -z "$TARGET_DIR" ]]; then
 fi
 
 case "$RUNNER" in
-  scripted|claude-cli|codex-cli|gemini-cli|llm-api) ;;
+  scripted|claude-cli|codex-cli|gemini-cli|opencode-cli|opencode-go|llm-api) ;;
   *)
-    echo "Error: Invalid --runner '$RUNNER' (expected scripted|claude-cli|codex-cli|gemini-cli|llm-api)" >&2
+    echo "Error: Invalid --runner '$RUNNER' (expected scripted|claude-cli|codex-cli|gemini-cli|opencode-cli|opencode-go|llm-api)" >&2
     exit 1
     ;;
 esac
@@ -236,7 +243,11 @@ if [[ "$AGENT_SHIMS" == "true" ]]; then
 fi
 node "$CLI_ENTRY" "${INIT_ARGS[@]}"
 
-if [[ "$RUNNER" != "scripted" ]]; then
+if [[ "$RUNNER" != "scripted" || -n "$MODEL" ]]; then
+  EFFECTIVE_MODEL="$MODEL"
+  if [[ -z "$EFFECTIVE_MODEL" && "$RUNNER" == "opencode-go" ]]; then
+    EFFECTIVE_MODEL="opencode-go/glm-5"
+  fi
   node --input-type=module -e '
     import fs from "node:fs";
     import path from "node:path";
@@ -245,15 +256,18 @@ if [[ "$RUNNER" != "scripted" ]]; then
     const YAML = require("yaml");
     const teamPath = path.join(process.argv[2], ".factory", "team.yaml");
     const team = YAML.parse(fs.readFileSync(teamPath, "utf8"));
+    const runner = process.argv[3];
+    const model = process.argv[4];
     for (const role of ["po", "scrum-master", "architect", "dev", "qa", "appsec"]) {
       if (team.roles[role]) {
-        team.roles[role].runner = process.argv[3];
+        if (runner !== "scripted") team.roles[role].runner = runner;
+        if (model) team.roles[role].model = model;
       }
     }
     fs.writeFileSync(teamPath, YAML.stringify(team), "utf8");
-  ' "$FACTORY_ROOT" "$TARGET_DIR" "$RUNNER"
+  ' "$FACTORY_ROOT" "$TARGET_DIR" "$RUNNER" "$EFFECTIVE_MODEL"
   git -C "$TARGET_DIR" add .factory/team.yaml
-  git -C "$TARGET_DIR" commit -m "chore(factory): set default agent runner to $RUNNER"
+  git -C "$TARGET_DIR" commit -m "chore(factory): configure runner=${RUNNER}${EFFECTIVE_MODEL:+ model=$EFFECTIVE_MODEL}"
 fi
 
 if [[ -n "$GOAL" ]]; then
@@ -273,13 +287,15 @@ Setup complete for '$PROJECT_NAME' at:
 Generated agent onboarding files:
   - AGENTS.md
   - .agents/skills/software-factory/SKILL.md
+  - .opencode/skills/software-factory/SKILL.md
   - .mcp.json (software-factory MCP server)
+  - opencode.json (OpenCode local MCP server)
 $PATH_NOTE
 
 Next steps:
-  1. Open your AI agent (Claude Code, Codex, Gemini CLI, Antigravity, Cursor) inside:
+  1. Open your AI agent (OpenCode, Claude Code, Codex, Gemini CLI, Antigravity, Cursor) inside:
      $TARGET_DIR
-     Your agent will automatically discover AGENTS.md, SKILL.md, and .mcp.json.
+     Your agent will automatically discover AGENTS.md, SKILL.md, .mcp.json, and opencode.json.
 
   2. Or run commands directly:
      node "$CLI_ENTRY" sprint run --id sprint-1 --version v0.1.0 --repo "$TARGET_DIR"

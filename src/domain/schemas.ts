@@ -24,6 +24,8 @@ export const RunnerKindSchema = z.enum([
   "claude-cli",
   "codex-cli",
   "gemini-cli",
+  "opencode-cli",
+  "opencode-go",
   "llm-api",
   "scripted",
 ]);

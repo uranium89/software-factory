@@ -7,6 +7,7 @@ GitOps-native multi-agent Scrum orchestrator (daemon + CLI) that helps you plan,
 ## Table of Contents
 
 - [How It Works](#how-it-works)
+- [Set Up With Any AI Agent (Copy-Paste Prompt)](#set-up-with-any-ai-agent-copy-paste-prompt)
 - [Prerequisites](#prerequisites)
 - [Installation](#installation)
 - [Step-by-Step Walkthrough](#step-by-step-walkthrough)
@@ -43,12 +44,64 @@ When you run a sprint, **Software Factory** executes a full Scrum lifecycle agai
 
 ---
 
+## Set Up With Any AI Agent (Copy-Paste Prompt)
+
+If you want another coding agent (Antigravity, Claude Code, Codex CLI, Gemini CLI, Cursor, etc.) to set everything up for you, paste one of the prompts below.
+
+### 1. Bootstrap Any Empty or Existing Project
+
+Open your AI agent inside your **target project directory** and paste:
+
+````markdown
+Set up Software Factory (GitOps multi-agent Scrum orchestrator) in this project directory.
+
+Follow these steps carefully:
+1. **Inspect Environment & Repo State:**
+   - Check `node -v` (must be >= 24.0.0) and `git --version`.
+   - Check `git status` and `git remote -v` to see whether this directory is empty, new, or an existing repository.
+   - Detect which coding CLIs and tools are installed (`command -v claude codex gemini opencode gh`) and whether `FACTORY_LLM_API_URL` is set.
+2. **Confirm Setup Choices With Me Before Running:**
+   - Propose defaults based on what you found:
+     - Project name (default: current directory basename)
+     - Runner for `.factory/team.yaml` (`claude-cli`, `codex-cli`, `gemini-cli`, `opencode-cli`, `opencode-go`, `llm-api`, or `scripted` for offline dry runs)
+     - Forge mode (`local` or `github` if `gh` + `origin` remote are configured)
+     - Whether to include `CLAUDE.md` and `GEMINI.md` pointer shims (`--agent-shims`)
+     - Whether `requireProdDeployApproval` in `.factory/policy.yaml` should be `true` or `false`
+   - Ask me to confirm those choices and share my initial Product Goal.
+3. **Install & Initialize:**
+   - Run the curl setup script against `.`:
+     ```bash
+     curl -fsSL https://raw.githubusercontent.com/uranium89/software-factory/main/scripts/setup-project.sh | bash -s -- . --name "<PROJECT_NAME>" --runner "<RUNNER>"
+     ```
+     (Add `--model "<MODEL>"` or `--agent-shims` if confirmed.)
+   - Update `.factory/policy.yaml` if any policy/human gate changes were requested, and commit changes cleanly on `main`.
+   - Never put API keys or tokens into `.factory/` or Git commits.
+4. **Verify & Hand Off:**
+   - Confirm `.factory/team.yaml`, `.factory/policy.yaml`, `AGENTS.md`, `.agents/skills/software-factory/SKILL.md`, `.opencode/skills/software-factory/SKILL.md`, `.mcp.json`, `opencode.json`, and the `factory/state` Git branch all exist.
+   - Run `factory status` (or `node ~/.software-factory/src/cli/main.ts status`) to verify initialization.
+   - Once verified, read `.agents/skills/software-factory/SKILL.md`, submit my confirmed Product Goal with `factory goal "<GOAL>"` (or MCP `factory_submit_goal`), and ask me if I'm ready to run Sprint 1 (`factory sprint run --id sprint-1 --version v0.1.0 --forge <local|github>`).
+````
+
+### 2. Set Up the `software-factory` Repo Locally (Contributors / Self-Hosting)
+
+Open your AI agent inside a clone of `software-factory` and paste:
+
+````markdown
+Set up this `software-factory` repository for local use and development:
+1. Verify `node -v` (>= 24.0.0) and `git --version`.
+2. Run `npm install`, `npm run typecheck`, `npm run lint`, and `npm test`.
+3. Ask me whether I want `npm link` installed globally so `factory` is available on PATH.
+4. Report test results and summarize how to run `factory init`, `factory goal`, `factory sprint run`, `factory daemon`, and `factory mcp`.
+````
+
+---
+
 ## Prerequisites
 
 - **Node.js `>= 24.0.0`** (uses native TypeScript execution and `node:test`)
 - **`git`** installed and configured (`user.name` and `user.email` set in the target repo)
 - **Optional (for live AI / GitHub usage):**
-  - One or more coding CLIs in your `PATH`: `claude` (`claude-cli`), `codex` (`codex-cli`), or `gemini` (`gemini-cli`), **or** an OpenAI-compatible LLM endpoint (`FACTORY_LLM_API_URL` + `FACTORY_LLM_API_KEY` / `OPENAI_API_KEY`) for `llm-api`.
+  - One or more coding CLIs in your `PATH`: `claude` (`claude-cli`), `codex` (`codex-cli`), `gemini` (`gemini-cli`), or `opencode` (`opencode-cli` / `opencode-go`, using `opencode run --model ...`), **or** an OpenAI-compatible LLM endpoint (`FACTORY_LLM_API_URL` + `FACTORY_LLM_API_KEY` / `OPENCODE_API_KEY` / `OPENAI_API_KEY`) for `llm-api`.
   - GitHub CLI (`gh`) authenticated with an `origin` remote if you use `--forge github`.
 
 ---
@@ -95,19 +148,20 @@ Or run from your local clone using [`scripts/setup-project.sh`](scripts/setup-pr
 ```
 
 Optional flags:
-- `--runner <scripted|claude-cli|codex-cli|gemini-cli|llm-api>` — configure the default AI runner for `po`, `scrum-master`, `architect`, `dev`, `qa`, and `appsec`
+- `--runner <scripted|claude-cli|codex-cli|gemini-cli|opencode-cli|opencode-go|llm-api>` — configure the default AI runner for `po`, `scrum-master`, `architect`, `dev`, `qa`, and `appsec`
+- `--model <model-id>` — optional model override for configured roles (defaults to `opencode-go/glm-5` when `--runner opencode-go` is chosen)
 - `--agent-shims` — also write `CLAUDE.md` and `GEMINI.md` pointers alongside `AGENTS.md`
 - `--git-name "<name>"` / `--git-email "<email>"` — set repo-local Git identity if needed
 - `--factory-home <dir>` / `--factory-repo <url>` / `--factory-branch <ref>` — customize install location or source fork when running via `curl`
 - `--bin-dir <dir>` — directory for the `factory` launcher shim (default: `~/.local/bin`)
 
-### Using With Your Own Coding Agent (MCP + `AGENTS.md` + `SKILL.md`)
+### Using With Your Own Coding Agent (OpenCode, Claude, Codex, Gemini, Antigravity)
 
-When you run `factory init` (or `setup-project.sh`), Software Factory automatically configures the target repository so any coding agent (Antigravity, Claude Code, Codex CLI, Gemini CLI, Cursor) knows how to operate it:
+When you run `factory init` (or `setup-project.sh`), Software Factory automatically configures the target repository so any coding agent knows how to operate it:
 
 - **`AGENTS.md`** (and optional `CLAUDE.md` / `GEMINI.md` via `--agent-shims`): non-destructively upserts a fenced `<!-- software-factory:start -->` guide without overwriting your existing repo rules.
-- **`.agents/skills/software-factory/SKILL.md`**: teaches your agent the Concierge & Operator workflow.
-- **`.mcp.json`**: registers the `software-factory` stdio MCP server (`factory mcp`) portably, exposing:
+- **`.agents/skills/software-factory/SKILL.md` & `.opencode/skills/software-factory/SKILL.md`**: teaches OpenCode and other skill-aware agents the Concierge & Operator workflow.
+- **`.mcp.json` & `opencode.json`**: registers the `software-factory` local stdio MCP server (`factory mcp`) for both standard `.mcp.json` clients and OpenCode (`opencode.json`), exposing:
   - `factory_status`
   - `factory_configure_team` & `factory_configure_policy`
   - `factory_submit_goal` & `factory_upsert_story`
@@ -158,14 +212,14 @@ version: 1
 projectName: my-app
 roles:
   po:
-    runner: gemini-cli          # claude-cli | codex-cli | gemini-cli | llm-api | scripted
+    runner: gemini-cli          # claude-cli | codex-cli | gemini-cli | opencode-cli | opencode-go | llm-api | scripted
     model: gemini-2.5-pro
     maxConcurrency: 1
     systemRules:
       - Write INVEST stories with Given/When/Then acceptance criteria.
   scrum-master:
-    runner: llm-api
-    model: gpt-4o-mini
+    runner: opencode-go
+    model: opencode-go/glm-5    # auto-prefixes opencode-go/ if omitted
     maxConcurrency: 1
   architect:
     runner: claude-cli
@@ -361,7 +415,7 @@ Available endpoints on `http://127.0.0.1:4317`:
 
 | Command | Description | Options |
 | --- | --- | --- |
-| `factory init` | Initialize `.factory/`, `factory/state`, `AGENTS.md`, `SKILL.md`, and `.mcp.json` | `--name <project>`, `--agent-shims`, `--repo <path>` |
+| `factory init` | Initialize `.factory/`, `factory/state`, `AGENTS.md`, `SKILL.md`, `.mcp.json`, and `opencode.json` | `--name <project>`, `--agent-shims`, `--repo <path>` |
 | `factory goal "<text>"` | Save `.factory/goal.md` and refine into backlog stories | `--repo <path>` |
 | `factory sprint run` | Run full Scrum sprint pipeline through release & retro | `--id <sprint-id>` (`sprint-1`), `--version <tag>` (`v0.1.0`), `--forge local\|github` (`local`), `--repo <path>` |
 | `factory status` | Print initialization state, story count, and sprint board | `--sprint <sprint-id>` (`sprint-1`), `--repo <path>` |

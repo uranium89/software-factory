@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   mergeMcpJson,
+  mergeOpenCodeJson,
   renderAgentsSection,
   renderSkillMarkdown,
   upsertFencedSection,
@@ -50,6 +51,35 @@ describe("Unit: Agent Onboarding Templates & Non-Destructive Upserts", () => {
     // Must never embed user-specific home paths
     assert.equal(mergedRaw.includes("/Users/"), false);
     assert.equal(mergedRaw.includes("/home/"), false);
+  });
+
+  it("merges software-factory into opencode.json preserving existing config and servers", () => {
+    const existing = JSON.stringify(
+      {
+        $schema: "https://opencode.ai/config.json",
+        model: "opencode-go/glm-5",
+        mcp: {
+          context7: { type: "remote", url: "https://mcp.context7.com/mcp", enabled: true },
+        },
+      },
+      null,
+      2,
+    );
+    const mergedRaw = mergeOpenCodeJson(existing);
+    const merged = JSON.parse(mergedRaw) as {
+      $schema: string;
+      model: string;
+      mcp: Record<string, { type: string; command?: string[]; enabled: boolean }>;
+    };
+    assert.equal(merged.$schema, "https://opencode.ai/config.json");
+    assert.equal(merged.model, "opencode-go/glm-5");
+    assert.ok(merged.mcp["context7"]);
+    const sf = merged.mcp["software-factory"];
+    assert.ok(sf);
+    assert.equal(sf.type, "local");
+    assert.equal(sf.enabled, true);
+    assert.equal(sf.command?.[0], "sh");
+    assert.equal(mergedRaw.includes("/Users/"), false);
   });
 
   it("renders SKILL.md teaching the Concierge & Operator workflow", () => {

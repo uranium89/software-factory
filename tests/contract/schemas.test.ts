@@ -19,8 +19,8 @@ describe("Contract: GitOps Configuration & Artifact Schemas", () => {
         architect: { runner: "claude-cli", model: "claude-sonnet-4", maxConcurrency: 1 },
         dev: { runner: "codex-cli", model: "gpt-5", maxConcurrency: 3 },
         qa: { runner: "gemini-cli", model: "gemini-2.5-pro", maxConcurrency: 2 },
-        appsec: { runner: "claude-cli", model: "claude-sonnet-4", maxConcurrency: 1 },
-        sre: { runner: "scripted", model: "deterministic-sre", maxConcurrency: 1 },
+        appsec: { runner: "opencode-cli", model: "anthropic/claude-sonnet-4", maxConcurrency: 1 },
+        sre: { runner: "opencode-go", model: "opencode-go/glm-5", maxConcurrency: 1 },
       },
     });
     assert.equal(parsed.projectName, "acme-service");

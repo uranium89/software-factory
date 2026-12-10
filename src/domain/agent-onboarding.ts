@@ -22,6 +22,12 @@ export function upsertFencedSection(existing: string | null, sectionBody: string
   return `${existing.trimEnd()}\n\n${fenced}\n`;
 }
 
+const PORTABLE_MCP_COMMAND = [
+  "sh",
+  "-c",
+  'command -v factory >/dev/null 2>&1 && exec factory mcp --repo . || exec node "${FACTORY_HOME:-$HOME/.software-factory}/src/cli/main.ts" mcp --repo .',
+] as const;
+
 /**
  * Merges a portable `software-factory` stdio MCP server entry into `.mcp.json`
  * without embedding machine-specific absolute paths or overwriting existing servers.
@@ -43,14 +49,41 @@ export function mergeMcpJson(existingRaw: string | null): string {
       : {};
 
   existingServers["software-factory"] = {
-    command: "sh",
-    args: [
-      "-c",
-      'command -v factory >/dev/null 2>&1 && exec factory mcp --repo . || exec node "${FACTORY_HOME:-$HOME/.software-factory}/src/cli/main.ts" mcp --repo .',
-    ],
+    command: PORTABLE_MCP_COMMAND[0],
+    args: PORTABLE_MCP_COMMAND.slice(1),
   };
 
   root["mcpServers"] = existingServers;
+  return JSON.stringify(root, null, 2) + "\n";
+}
+
+/**
+ * Merges a portable `software-factory` local MCP entry into `opencode.json`
+ * following OpenCode's schema (`mcp.<name>.type = "local"`, `command: string[]`).
+ */
+export function mergeOpenCodeJson(existingRaw: string | null): string {
+  let root: Record<string, unknown> = {
+    $schema: "https://opencode.ai/config.json",
+  };
+  if (existingRaw && existingRaw.trim().length > 0) {
+    const parsed: unknown = JSON.parse(existingRaw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      root = { $schema: "https://opencode.ai/config.json", ...(parsed as Record<string, unknown>) };
+    }
+  }
+
+  const existingMcp =
+    root["mcp"] && typeof root["mcp"] === "object" && !Array.isArray(root["mcp"])
+      ? { ...(root["mcp"] as Record<string, unknown>) }
+      : {};
+
+  existingMcp["software-factory"] = {
+    type: "local",
+    command: [...PORTABLE_MCP_COMMAND],
+    enabled: true,
+  };
+
+  root["mcp"] = existingMcp;
   return JSON.stringify(root, null, 2) + "\n";
 }
 
